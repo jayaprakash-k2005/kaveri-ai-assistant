@@ -13,11 +13,20 @@ def chat_model(temperature: float = 0) -> ChatOpenAI:
     if missing:
         names = ", ".join(missing)
         raise RuntimeError(f"Configure {names} in the local .env file before using the model.")
+    local_ollama = "localhost:11434" in settings["LLM_BASE_URL"] or \
+        "127.0.0.1:11434" in settings["LLM_BASE_URL"]
+    options = {}
+    if local_ollama:
+        # Keep the local model's KV cache within the available host/GPU memory.
+        options["extra_body"] = {"options": {
+            "num_ctx": int(os.getenv("OLLAMA_NUM_CTX", "4096")),
+        }}
     return ChatOpenAI(
         base_url=settings["LLM_BASE_URL"],
         api_key=settings["LLM_API_KEY"],
         model=settings["LLM_MODEL"],
         temperature=temperature,
         timeout=float(os.getenv("LLM_TIMEOUT", "300")),
-        max_retries=4,          # LangChain's own backoff, including on HTTP 429
+        max_retries=0 if local_ollama else 4,
+        **options,
     )

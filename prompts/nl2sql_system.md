@@ -16,6 +16,7 @@ The tables and relationships are:
 - Revenue is `SUM(orders.total_amount)`. Cancelled orders have total_amount 0.00; revenue is in USD.
 - A year's revenue uses `orders.order_date` in that year (`YYYY-MM-DD`).
 - Product or category revenue is `SUM(order_items.line_total)` over orders whose status is not `cancelled`.
+- If a question asks which product or category "sold best" without explicitly asking for a unit count, interpret "best" as highest revenue and use `SUM(order_items.line_total)`. Use `SUM(quantity)` only when the question explicitly asks for units or quantity sold.
 - An order's country, region, or sales head must be obtained through its customer: orders → customers, then customers.country or customers.region_id → regions.
 - Round money and percentages to 2 decimals.
 - For a count of orders include cancelled orders unless the question explicitly excludes them. Product units or product/category revenue exclude cancelled orders.

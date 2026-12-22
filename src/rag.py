@@ -156,6 +156,46 @@ def retrieve(question: str, k: int = TOP_K) -> list[tuple[float, Chunk]]:
     return [(float(s), chunks[i]) for s, i in zip(scores[0], ids[0]) if i >= 0 and s >= MIN_SCORE]
 
 
+def supported_day_count(question: str, answer: str,
+                        hits: list[tuple[float, Chunk]], cited: list[str]) -> int | None:
+    """Extract a day count only when the answer and a cited retrieved sentence support it."""
+    if not re.search(r"\bdays?\b", question, re.I):
+        return None
+    q = question.casefold()
+    topic_terms = next((terms for phrase, terms in (
+        ("annual leave", ("annual leave",)),
+        ("sick leave", ("sick leave",)),
+        ("expense claim", ("expense", "claim")),
+        ("expense", ("expense",)),
+    ) if phrase in q), None)
+    if topic_terms is None:
+        return None
+
+    answer_text = re.sub(r"\s+", " ", str(answer or ""))
+    explicit = re.findall(
+        r"\b(\d{1,3})\s+(?:(?:paid|working|calendar|business)\s+)?days?\b",
+        answer_text, re.I)
+    candidates = list(dict.fromkeys(int(value) for value in explicit))
+    if not candidates:
+        numeric = list(dict.fromkeys(int(value) for value in re.findall(r"\b(\d{1,3})\b", answer_text)))
+        if len(numeric) == 1:
+            candidates = numeric
+    if not candidates:
+        return None
+
+    for count in candidates:
+        count_pattern = re.compile(rf"\b{count}\b.{{0,100}}\bdays?\b", re.I)
+        for _score, item in hits:
+            if item.source not in cited:
+                continue
+            normalized = re.sub(r"\s+", " ", item.text)
+            sentences = re.split(r"(?<=[.!?])\s+", normalized)
+            for sentence in sentences:
+                if count_pattern.search(sentence) and all(term in sentence.casefold() for term in topic_terms):
+                    return count
+    return None
+
+
 def sources() -> set[str]:
     return {c.source for c in load()[1]}
 
@@ -181,21 +221,22 @@ class DocAssistant:
         reply = self.client.chat([
             {"role": "system", "content": self.system},
             {"role": "user", "content": f"Document extracts:\n{context}\n\nQuestion: {question}"}],
-            stream=False)
+            stream=False, temperature=0)
         out = parse_json(reply.content)
-        retrieved = {c.source for _s, c in hits}
         if not isinstance(out, dict):
-            return dict(REFUSAL, retrieved=sorted(retrieved))
-        cited = [os.path.basename(str(c)) for c in out.get("citations") or []]
+            return dict(REFUSAL, retrieved=sorted({c.source for _s, c in hits}))
+        retrieved = {c.source for _s, c in hits}
+        cited = []
+        for citation in out.get("citations") or []:
+            source = os.path.basename(str(citation).replace("\\", "/")).strip()
+            # Models may append a page locator to an otherwise exact filename.
+            source = re.sub(r"\s*\(page\s+\d+\)\s*$", "", source, flags=re.I)
+            cited.append(source)
         cited = [c for c in dict.fromkeys(cited) if c in retrieved]     # never cite what we did not read
         refused = bool(out.get("refused")) or not cited
         if refused:
             return dict(REFUSAL, retrieved=sorted(retrieved))
-        days = out.get("answer_days")
-        try:
-            days = int(days) if days is not None else None
-        except (TypeError, ValueError):
-            days = None
+        days = supported_day_count(question, out.get("answer", ""), hits, cited)
         return {"answer": str(out.get("answer", "")), "citations": cited, "answer_days": days,
                 "refused": False, "retrieved": sorted(retrieved)}
 
