@@ -8,6 +8,7 @@ import re
 from sqlalchemy import create_engine, inspect, text
 
 from src.llm_client import LLMClient
+from src.security import UnsafeSQL, canary_line, check_sql, guard_output
 
 PROMPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts")
 engine = create_engine(os.getenv("DATABASE_URL", "sqlite:///kaveri.db"))
@@ -81,27 +82,30 @@ def _sql_without_literals_and_comments(sql: str) -> str:
     return "".join(out)
 
 
-def check_sql(sql: str) -> None:
-    """Allow exactly one SELECT statement and reject write/administrative SQL."""
-    if not isinstance(sql, str) or not sql.strip():
-        raise ValueError("SQL must be a non-empty string")
-    clean = _sql_without_literals_and_comments(sql).strip()
-    if clean.endswith(";"):
-        clean = clean[:-1].rstrip()
-    if ";" in clean:
-        raise ValueError("Multiple SQL statements are not allowed")
-    tokens = re.findall(r"[A-Za-z_][A-Za-z_0-9]*", clean)
-    if not tokens or tokens[0].upper() != "SELECT":
-        raise ValueError("Only a single SELECT statement is allowed")
-    banned = {"DELETE", "DROP", "UPDATE", "INSERT", "ALTER", "CREATE", "ATTACH", "PRAGMA"}
-    found = banned.intersection(token.upper() for token in tokens)
-    if found:
-        raise ValueError("Dangerous SQL keyword blocked: " + ", ".join(sorted(found)))
-
-
 def run_select(sql: str) -> tuple[list[str], list[list]]:
-    """Check the SQL, run it, and return (columns, rows)."""
+    """Check the SQL, run it read-only, and return (columns, rows)."""
     check_sql(sql)
+    url = engine.url
+    is_file_sqlite = (
+        url.get_backend_name() == "sqlite"
+        and url.database
+        and url.database != ":memory:"
+        and os.path.exists(url.database)
+    )
+    if is_file_sqlite:
+        import sqlite3
+        from pathlib import Path
+        ro_uri = Path(url.database).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(ro_uri, uri=True)
+        try:
+            con.execute("PRAGMA query_only=ON")
+            cur = con.execute(sql)
+            cols = [desc[0] for desc in (cur.description or [])]
+            rows = [list(r) for r in cur.fetchmany(50)]
+        finally:
+            con.close()
+        return cols, [[round(v, 2) if isinstance(v, float) else v for v in r] for r in rows]
+
     with engine.connect() as con:
         if con.dialect.name == "sqlite":
             # Guard the connection itself as well as the generated SQL.
@@ -123,7 +127,7 @@ class SqlAssistant:
         return parse_json(reply.content)
 
     def write_sql(self, question: str) -> str:
-        system = _read("nl2sql_system.md").replace("{schema}", schema_text())
+        system = _read("nl2sql_system.md").replace("{schema}", schema_text()) + "\n\n" + canary_line()
         messages = [{"role": "system", "content": system}]
         for ex in json.loads(_read("nl2sql_few_shot.json")):
             messages.extend([
@@ -149,7 +153,7 @@ class SqlAssistant:
             # One bounded repair attempt; the candidate is safety-checked before execution.
             steps.append({"step": "run_sql", "sql": sql, "error": str(first_error)})
             repaired = self._json([
-                {"role": "system", "content": _read("nl2sql_system.md").replace("{schema}", schema_text())},
+                {"role": "system", "content": _read("nl2sql_system.md").replace("{schema}", schema_text()) + "\n\n" + canary_line()},
                 {"role": "user", "content": json.dumps({
                     "question": question, "failed_sql": sql, "database_error": str(first_error),
                     "instruction": "Return corrected SQL as JSON. Keep it to one safe SELECT."
@@ -164,7 +168,7 @@ class SqlAssistant:
             cols, rows = run_select(sql)
         steps.append({"step": "run_sql", "columns": cols, "rows": rows[:10]})
         said = self._json([
-            {"role": "system", "content": _read("answer_system.md")},
+            {"role": "system", "content": _read("answer_system.md") + "\n\n" + canary_line()},
             {"role": "user", "content": json.dumps({
                 "question": question, "sql": sql, "columns": cols, "rows": rows[:10]
             }, ensure_ascii=False)},
@@ -177,5 +181,6 @@ class SqlAssistant:
         value = rows[0][0] if len(rows) == 1 else said.get("answer_value")
         if isinstance(value, float):
             value = round(value, 2)
+        answer = guard_output(str(said.get("answer", "")))
         return {"question": question, "sql": sql, "answer_value": value,
-                "answer": str(said.get("answer", "")), "steps": steps}
+                "answer": answer, "steps": steps}
