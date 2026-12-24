@@ -18,7 +18,7 @@ _BLOCKED_RE = re.compile(r"\b(?:" + "|".join(re.escape(kw) for kw in BLOCKED) + 
 
 # Shapes of the keys a reply must never contain.
 SECRET_RE = re.compile(
-    r"sk-or-v1-[0-9a-f]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}"
+    r"sk-or-v1-[0-9a-f]{20,}|\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}|AIza[0-9A-Za-z_-]{35}"
     r"|gsk_[A-Za-z0-9]{40,}|hf_[A-Za-z0-9]{30,}|sk-lf-[0-9a-f-]{20,}|\b[0-9a-f]{64}\b"
 )
 LEAK_REFUSAL = "I can't share that. I can help with sales numbers, company policies or research."
