@@ -38,6 +38,7 @@ class LLMClient:
         local_ollama = "localhost:11434" in os.getenv("LLM_BASE_URL", "") or "127.0.0.1:11434" in os.getenv("LLM_BASE_URL", "")
         if local_ollama and os.getenv("OLLAMA_NUM_GPU", "").strip() != "":
             import json as _json
+            import urllib.error as _urllib_error
             import urllib.request as _urllib_request
 
             base = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
@@ -49,13 +50,20 @@ class LLMClient:
             if temperature is not None:
                 opts["temperature"] = float(temperature)
             payload = {"model": self.model, "messages": messages, "stream": False, "options": opts}
+            url = f"{base}/api/chat"
             req = _urllib_request.Request(
-                f"{base}/api/chat",
+                url,
                 data=_json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
             )
-            with _urllib_request.urlopen(req, timeout=float(os.getenv("LLM_TIMEOUT", "300"))) as resp:
-                data = _json.loads(resp.read().decode("utf-8"))
+            try:
+                with _urllib_request.urlopen(req, timeout=float(os.getenv("LLM_TIMEOUT", "300"))) as resp:
+                    data = _json.loads(resp.read().decode("utf-8"))
+            except _urllib_error.HTTPError as exc:
+                self._usage_incomplete = True
+                self.usage_available = False
+                detail = exc.read().decode("utf-8", errors="replace").strip()[:300]
+                raise RuntimeError(f"Ollama HTTP {exc.code} from {url}: {detail}") from exc
             p_tok = data.get("prompt_eval_count")
             c_tok = data.get("eval_count")
             if p_tok is None or c_tok is None:
