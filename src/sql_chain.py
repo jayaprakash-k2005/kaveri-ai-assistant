@@ -18,6 +18,7 @@ from sqlalchemy import inspect
 
 from src import schema_index                                   # midstone 6
 from src.lc import chat_model                                  # this folder: lc.py
+from src.security import canary_line, guard_output
 from src.sql_assistant import (_read, _sql_without_literals_and_comments, engine,
                                parse_json, run_select)                 # midstone 5
 
@@ -73,7 +74,7 @@ class SqlChain:
             raise ValueError("question must be non-empty text")
         tables = self._tables(question)
         # The schema text is passed as a variable, never parsed as a template: its braces stay literal.
-        system = _read("nl2sql_system.md").replace("{schema}", schema_for(tables)) + "\n\n" + FOLLOW_UP
+        system = _read("nl2sql_system.md").replace("{schema}", schema_for(tables)) + "\n\n" + FOLLOW_UP + "\n\n" + canary_line()
         inputs = {"system": system, "examples": _few_shot(), "history": self.history.messages,
                   "question": question}
         payload = parse_json(self.chain.invoke(inputs))
@@ -112,4 +113,4 @@ class SqlChain:
         else:
             answer = f"The database returned {len(rows)} rows."
         return {"question": question, "sql": sql, "tables": used_tables, "answer_value": value,
-                "answer": answer}
+                "answer": guard_output(answer)}
