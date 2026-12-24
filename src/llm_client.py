@@ -35,13 +35,46 @@ class LLMClient:
         kwargs = {"model": self.model, "messages": messages}
         if temperature is not None:
             kwargs["temperature"] = temperature
+        local_ollama = "localhost:11434" in os.getenv("LLM_BASE_URL", "") or "127.0.0.1:11434" in os.getenv("LLM_BASE_URL", "")
+        if local_ollama and os.getenv("OLLAMA_NUM_GPU", "").strip() != "":
+            import json as _json
+            import urllib.request as _urllib_request
+
+            base = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+            if base.endswith("/v1"):
+                base = base[:-3]
+            opts = {"num_gpu": int(os.getenv("OLLAMA_NUM_GPU"))}
+            if os.getenv("OLLAMA_NUM_CTX", "").strip() != "":
+                opts["num_ctx"] = int(os.getenv("OLLAMA_NUM_CTX"))
+            if temperature is not None:
+                opts["temperature"] = float(temperature)
+            payload = {"model": self.model, "messages": messages, "stream": False, "options": opts}
+            req = _urllib_request.Request(
+                f"{base}/api/chat",
+                data=_json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urllib_request.urlopen(req, timeout=float(os.getenv("LLM_TIMEOUT", "300"))) as resp:
+                data = _json.loads(resp.read().decode("utf-8"))
+            p_tok = data.get("prompt_eval_count")
+            c_tok = data.get("eval_count")
+            if p_tok is None or c_tok is None:
+                self._usage_incomplete = True
+                self.usage_available = False
+            else:
+                self.usage["tokens_in"] += int(p_tok)
+                self.usage["tokens_out"] += int(c_tok)
+                self._usage_seen = True
+                self.usage_available = self._usage_seen and not self._usage_incomplete
+            usage = SimpleNamespace(prompt_tokens=p_tok, completion_tokens=c_tok) if (p_tok is not None and c_tok is not None) else None
+            content = (data.get("message") or {}).get("content", "") or ""
+            return SimpleNamespace(content=content, usage=usage, model=data.get("model", self.model))
         try:
             response = self._client.chat.completions.create(**kwargs)
         except Exception as exc:
             self._usage_incomplete = True
             self.usage_available = False
             text = str(exc).casefold()
-            local_ollama = "localhost:11434" in os.getenv("LLM_BASE_URL", "") or "127.0.0.1:11434" in os.getenv("LLM_BASE_URL", "")
             oom = "out of memory" in text or "failed to allocate" in text or ("cuda" in text and "memory" in text)
             if not (local_ollama and oom):
                 raise
