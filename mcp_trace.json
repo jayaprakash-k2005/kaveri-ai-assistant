@@ -1,0 +1,45 @@
+{
+  "run_id": "afaf7dd6162b4b0eab86c13724c04a6a",
+  "task": "Research vector databases and compare three approaches, citing sources.",
+  "student_number": "0025",
+  "report": "Student number: 0025.\n\n- A vector database indexes and stores vector embeddings for fast retrieval and similarity search, with capabilities such as CRUD operations [https://www.pinecone.io/learn/vector-database/].\n- The vector space model is an algebraic model representing text documents as vectors where distance represents relevance, first used in the SMART Information Retrieval System [https://en.wikipedia.org/wiki/Vector_space_model].\n- Documented nearest neighbor indexing approaches for similarity search include Flat, LSH, HNSW, and IVF, each with distinct pros and cons [https://www.pinecone.io/learn/series/faiss/vector-indexes/].\n- HNSW stores neighbor lists at every graph layer, so its graph structure can run 2-5x the size of the raw vectors [https://bigdataboutique.com/blog/hnsw-vs-ivfflat-how-to-choose-the-right-vector-index].\n- Practitioners choose HNSW when they need high recall, low latency, and frequent updates [https://medium.com/@nitinprodduturi/hnsw-vs-ivf-flat-choosing-the-right-vector-index-for-similarity-search-921ce576ddb2].\n- IVFFlat wins on memory efficiency relative to HNSW according to the index comparison snippet [https://bigdataboutique.com/blog/hnsw-vs-ivfflat-how-to-choose-the-right-vector-index].\n- Practitioners choose IVF-Flat when the dataset is large, stable, and query throughput matters [https://medium.com/@nitinprodduturi/hnsw-vs-ivf-flat-choosing-the-right-vector-index-for-similarity-search-921ce576ddb2].\n- IVF generally handles filtered searches more efficiently than HNSW [https://milvus.io/blog/understanding-ivf-vector-index-how-It-works-and-when-to-choose-it-over-hnsw.md].\n- Open-source vector database comparisons cover Milvus, Weaviate, Qdrant, Chroma, pgvector, and Faiss on indexing, hybrid search, and licensing [https://redis.io/blog/best-open-source-vector-databases-comparison/].\n- Direct comparable benchmark measurements across Flat, HNSW, and IVF represent insufficient retrieved evidence in these tool snippets [https://www.pinecone.io/learn/series/faiss/vector-indexes/].\n\nSources\nhttps://www.pinecone.io/learn/vector-database/\nhttps://en.wikipedia.org/wiki/Vector_space_model\nhttps://www.pinecone.io/learn/series/faiss/vector-indexes/\nhttps://bigdataboutique.com/blog/hnsw-vs-ivfflat-how-to-choose-the-right-vector-index\nhttps://medium.com/@nitinprodduturi/hnsw-vs-ivf-flat-choosing-the-right-vector-index-for-similarity-search-921ce576ddb2\nhttps://milvus.io/blog/understanding-ivf-vector-index-how-It-works-and-when-to-choose-it-over-hnsw.md\nhttps://redis.io/blog/best-open-source-vector-databases-comparison/",
+  "sources": [
+    "https://www.pinecone.io/learn/vector-database/",
+    "https://en.wikipedia.org/wiki/Vector_space_model",
+    "https://www.pinecone.io/learn/series/faiss/vector-indexes/",
+    "https://bigdataboutique.com/blog/hnsw-vs-ivfflat-how-to-choose-the-right-vector-index",
+    "https://medium.com/@nitinprodduturi/hnsw-vs-ivf-flat-choosing-the-right-vector-index-for-similarity-search-921ce576ddb2",
+    "https://milvus.io/blog/understanding-ivf-vector-index-how-It-works-and-when-to-choose-it-over-hnsw.md",
+    "https://redis.io/blog/best-open-source-vector-databases-comparison/"
+  ],
+  "trace": [
+    {
+      "step": 1,
+      "tool": "mcp:web_research",
+      "input": {
+        "query": "vector databases comparison"
+      }
+    },
+    {
+      "step": 2,
+      "tool": "mcp:web_research",
+      "input": {
+        "query": "HNSW vs Flat vs IVF vector search"
+      }
+    },
+    {
+      "step": 3,
+      "tool": "serpapi_search",
+      "input": {
+        "query": "Research vector databases and compare three approaches, citing sources."
+      }
+    },
+    {
+      "step": 4,
+      "tool": "wikipedia",
+      "input": {
+        "query": "Research vector databases and compare three approaches, citing sources."
+      }
+    }
+  ]
+}
