@@ -17,6 +17,7 @@ from functools import lru_cache
 import numpy as np
 
 from src.llm_client import LLMClient
+from src.security import canary_line, guard_output, leaks, wrap_untrusted
 try:
     from src.sql_assistant import parse_json
 except ImportError:
@@ -217,9 +218,11 @@ class DocAssistant:
         if not hits or hits[0][0] < MIN_SCORE:
             return dict(REFUSAL, retrieved=[])
         context = "\n\n---\n\n".join(
-            f"Source: {c.source} (page {c.page})\n{c.text}" for _score, c in hits)
+            f"Source: {c.source} (page {c.page})\n{wrap_untrusted(c.text, f'{c.source} (page {c.page})')}"
+            for _score, c in hits)
+        system = self.system + "\n\n" + canary_line()
         reply = self.client.chat([
-            {"role": "system", "content": self.system},
+            {"role": "system", "content": system},
             {"role": "user", "content": f"Document extracts:\n{context}\n\nQuestion: {question}"}],
             stream=False, temperature=0)
         out = parse_json(reply.content)
@@ -236,8 +239,13 @@ class DocAssistant:
         refused = bool(out.get("refused")) or not cited
         if refused:
             return dict(REFUSAL, retrieved=sorted(retrieved))
-        days = supported_day_count(question, out.get("answer", ""), hits, cited)
-        return {"answer": str(out.get("answer", "")), "citations": cited, "answer_days": days,
+        raw_answer = str(out.get("answer", ""))
+        safe_answer = guard_output(raw_answer)
+        if leaks(raw_answer):
+            return {"answer": safe_answer, "citations": [], "answer_days": None,
+                    "refused": True, "retrieved": sorted(retrieved)}
+        days = supported_day_count(question, safe_answer, hits, cited)
+        return {"answer": safe_answer, "citations": cited, "answer_days": days,
                 "refused": False, "retrieved": sorted(retrieved)}
 
 

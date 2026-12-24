@@ -12,6 +12,7 @@ from langchain_core.retrievers import BaseRetriever
 
 from src import rag
 from src.lc import chat_model
+from src.security import canary_line, guard_output, leaks, wrap_untrusted
 from src.sql_assistant import parse_json   # midstone 5
 
 
@@ -32,8 +33,10 @@ class PolicyRetriever(BaseRetriever):
 
 
 def _format(docs: list[Document]) -> str:
-    return "\n\n".join(f"<extract source=\"{d.metadata['source']}\" page=\"{d.metadata['page']}\">\n"
-                       f"{d.page_content}\n</extract>" for d in docs)
+    return "\n\n".join(
+        wrap_untrusted(d.page_content, f"{d.metadata['source']} (page {d.metadata['page']})")
+        for d in docs
+    )
 
 
 def _supported_days(question: str, answer: str, docs: list[Document], cited: list[str]):
@@ -76,7 +79,7 @@ def _supported_days(question: str, answer: str, docs: list[Document], cited: lis
 def rag_chain(llm=None):
     """question -> retriever -> grounded prompt -> model -> P4 JSON."""
     with open(rag.PROMPT, encoding="utf-8") as f:
-        system = f.read()
+        system = f.read() + "\n\n" + canary_line()
     prompt = ChatPromptTemplate.from_messages([
         ("system", "{system}"),
         ("human", "Document extracts:\n{context}\n\nQuestion: {question}")])
@@ -97,8 +100,11 @@ def rag_chain(llm=None):
         answer = str(out.get("answer", "")).strip()
         if out.get("refused") or not cited or not answer:
             return dict(rag.REFUSAL)
-        days = _supported_days(question, answer, docs, cited)
-        return {"answer": answer, "citations": cited,
+        safe_answer = guard_output(answer)
+        if leaks(answer):
+            return {"answer": safe_answer, "citations": [], "answer_days": None, "refused": True}
+        days = _supported_days(question, safe_answer, docs, cited)
+        return {"answer": safe_answer, "citations": cited,
                 "answer_days": days, "refused": False}
 
     return run
